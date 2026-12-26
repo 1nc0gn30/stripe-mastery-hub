@@ -202,7 +202,7 @@ export function SimulatorWorkbench() {
                     <span
                       className={cn(
                         'block font-mono text-[10px] uppercase tracking-wider',
-                        active ? 'text-indigo-100' : 'text-muted'
+                        active ? 'text-white/95' : 'text-muted'
                       )}
                     >
                       {evt.category}
@@ -212,7 +212,7 @@ export function SimulatorWorkbench() {
                     className={cn(
                       'shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase',
                       active
-                        ? 'bg-white/20 text-white'
+                        ? 'bg-indigo-950/45 text-white'
                         : evt.severity === 'critical'
                           ? 'bg-rose-100 text-rose-800'
                           : evt.severity === 'warning'
@@ -272,7 +272,7 @@ export function SimulatorWorkbench() {
                           : 'text-slate-200'
                       )}
                     >
-                      <span className="w-6 shrink-0 select-none text-right text-slate-500">
+                      <span className="w-6 shrink-0 select-none text-right text-slate-300" aria-hidden="true">
                         {i + 1}
                       </span>
                       <span className="whitespace-pre">{line}</span>

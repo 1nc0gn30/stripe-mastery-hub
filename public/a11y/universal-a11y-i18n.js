@@ -153,6 +153,8 @@
   var isPaused = false;
   var uiRoot = null;
   var drawerEl = null;
+  var drawerRendered = false;
+  var svgFiltersInjected = false;
   var backdropEl = null;
   var footerSlotEl = null;
   var footerBtnEl = null;
@@ -597,6 +599,12 @@
 
   function openDrawer() {
     lastFocused = document.activeElement;
+    if (!drawerRendered) {
+      ensureSvgFilters();
+      renderUI();
+    }
+    drawerEl.inert = false;
+    drawerEl.removeAttribute('inert');
     drawerEl.classList.add('open');
     backdropEl.classList.add('open');
     drawerEl.setAttribute('aria-hidden', 'false');
@@ -613,6 +621,8 @@
     drawerEl.classList.remove('open');
     backdropEl.classList.remove('open');
     drawerEl.setAttribute('aria-hidden', 'true');
+    drawerEl.inert = true;
+    drawerEl.setAttribute('inert', '');
     if (footerBtnEl) footerBtnEl.setAttribute('aria-expanded', 'false');
     if (lastFocused && typeof lastFocused.focus === 'function') {
       lastFocused.focus();
@@ -639,6 +649,7 @@
 
   function renderUI() {
     if (!uiRoot) return;
+    drawerRendered = true;
     var meta = getLangMeta(prefs.lang);
     var gtTarget = prefs.lang === 'en' ? 'es' : toGtCode(prefs.lang);
     var translateHref = 'https://translate.google.com/translate?sl=en&tl=' + encodeURIComponent(gtTarget) + '&u=' + encodeURIComponent(window.location.href);
@@ -890,7 +901,9 @@
     }
   }
 
-  function injectSvgFilters() {
+  function ensureSvgFilters() {
+    if (svgFiltersInjected) return;
+    svgFiltersInjected = true;
     var div = document.createElement('div');
     div.className = 'ua11y-svg-defs';
     div.setAttribute('aria-hidden', 'true');
@@ -907,7 +920,7 @@
 
   function mount() {
     applyDomPrefs();
-    injectSvgFilters();
+    if (prefs.cvd && prefs.cvd !== 'none') ensureSvgFilters();
 
     // Skip links (first Tab stops, focus-only — invisible until focused)
     var skipWrap = document.createElement('div');
@@ -953,6 +966,8 @@
     drawerEl.setAttribute('aria-modal', 'true');
     drawerEl.setAttribute('aria-labelledby', 'ua11y-heading');
     drawerEl.setAttribute('aria-hidden', 'true');
+    drawerEl.inert = true;
+    drawerEl.setAttribute('inert', '');
     uiRoot.appendChild(drawerEl);
 
     // Reading ruler layers
@@ -968,8 +983,14 @@
 
     document.body.appendChild(uiRoot);
     ensureFooterLauncher();
-    renderUI();
-    runA11yHygiene();
+    if (footerBtnEl) {
+      var initMeta = getLangMeta(prefs.lang);
+      footerBtnEl.setAttribute('aria-label', t(0) + ' (Alt+A)');
+      var fl = footerBtnEl.querySelector('.ua11y-fab-label');
+      var fb = footerBtnEl.querySelector('.ua11y-fab-badge');
+      if (fl) fl.textContent = t(4);
+      if (fb) fb.textContent = initMeta[0].toUpperCase();
+    }
 
     // Auto-load Google Translate if user previously chose a non-English language
     if (prefs.lang !== 'en') {
@@ -978,9 +999,9 @@
       clearGoogTransCookies();
     }
 
-    // Re-run footer mount & hygiene cleanly across SPA hydration / route changes
-    setTimeout(function () { ensureFooterLauncher(); runA11yHygiene(); }, 700);
-    setTimeout(function () { ensureFooterLauncher(); runA11yHygiene(); }, 2000);
+    // Defer non-critical landmark hygiene & SPA re-mounts off the critical path
+    setTimeout(function () { ensureFooterLauncher(); runA11yHygiene(); }, 450);
+    setTimeout(function () { ensureFooterLauncher(); runA11yHygiene(); }, 1800);
     if ('MutationObserver' in window) {
       var obs = new MutationObserver(function () {
         scheduleFooterCheck();
@@ -1030,9 +1051,17 @@
     });
   }
 
+  function scheduleMount() {
+    if ('requestIdleCallback' in window) {
+      window.requestIdleCallback(mount, { timeout: 1200 });
+    } else {
+      setTimeout(mount, 50);
+    }
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mount);
+    document.addEventListener('DOMContentLoaded', scheduleMount);
   } else {
-    mount();
+    scheduleMount();
   }
 })();

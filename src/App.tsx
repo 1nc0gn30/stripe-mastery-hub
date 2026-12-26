@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Calculator,
@@ -9,15 +9,30 @@ import {
   Webhook,
 } from 'lucide-react';
 import { Header } from './components/Header';
-import { FlowArchitect } from './components/FlowArchitect';
-import { WebhookSimulator } from './components/WebhookSimulator';
-import { FeeCalculator } from './components/FeeCalculator';
-import { ReadinessChecklist } from './components/ReadinessChecklist';
-import { CodeGuides } from './components/CodeGuides';
-import { SimulatorWorkbench } from './components/SimulatorWorkbench';
-import { SearchModal } from './components/SearchModal';
 import { Footer } from './components/Footer';
 import { cn } from './lib/utils';
+
+const SimulatorWorkbench = lazy(() =>
+  import('./components/SimulatorWorkbench').then((m) => ({ default: m.SimulatorWorkbench }))
+);
+const FlowArchitect = lazy(() =>
+  import('./components/FlowArchitect').then((m) => ({ default: m.FlowArchitect }))
+);
+const WebhookSimulator = lazy(() =>
+  import('./components/WebhookSimulator').then((m) => ({ default: m.WebhookSimulator }))
+);
+const FeeCalculator = lazy(() =>
+  import('./components/FeeCalculator').then((m) => ({ default: m.FeeCalculator }))
+);
+const ReadinessChecklist = lazy(() =>
+  import('./components/ReadinessChecklist').then((m) => ({ default: m.ReadinessChecklist }))
+);
+const CodeGuides = lazy(() =>
+  import('./components/CodeGuides').then((m) => ({ default: m.CodeGuides }))
+);
+const SearchModal = lazy(() =>
+  import('./components/SearchModal').then((m) => ({ default: m.SearchModal }))
+);
 
 type WorkbenchTab = 'all' | 'simulator' | 'architect' | 'webhook-lab' | 'fee-calc' | 'checklist' | 'guides';
 
@@ -43,6 +58,71 @@ function resolveInitialTab(): WorkbenchTab {
     // ignore
   }
   return 'all';
+}
+
+function DeferredSection({
+  eager,
+  label,
+  children,
+}: {
+  eager: boolean;
+  label: string;
+  children: React.ReactNode;
+}) {
+  const [visible, setVisible] = useState(eager);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (eager) {
+      setVisible(true);
+      return;
+    }
+    if (visible) return;
+    const node = hostRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '240px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [eager, visible]);
+
+  if (!visible) {
+    return (
+      <div
+        ref={hostRef}
+        className="mx-auto my-8 max-w-7xl px-4 sm:px-6 lg:px-8"
+        aria-label={label}
+      >
+        <div className="min-h-[220px] rounded-2xl border border-border bg-white/70 p-6 text-xs font-mono text-muted">
+          Scroll to load {label}…
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto my-8 max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="min-h-[220px] rounded-2xl border border-border bg-white/70 p-6 text-xs font-mono text-muted">
+            Loading {label}…
+          </div>
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
 }
 
 const WORKBENCH_CARDS = [
@@ -135,12 +215,16 @@ export default function App() {
     <div id="top" className="min-h-screen bg-bg text-ink selection:bg-accent/20 selection:text-accent">
       <Header onSearchOpen={() => setIsSearchOpen(true)} onNavigate={jumpToSection} />
 
-      <SearchModal
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-        onSelectGuide={handleSelectGuide}
-        onJumpSection={jumpToSection}
-      />
+      {isSearchOpen && (
+        <Suspense fallback={null}>
+          <SearchModal
+            isOpen={isSearchOpen}
+            onClose={() => setIsSearchOpen(false)}
+            onSelectGuide={handleSelectGuide}
+            onJumpSection={jumpToSection}
+          />
+        </Suspense>
+      )}
 
       <main>
         {/* Focused Technical Spec Ledger Hero */}
@@ -259,7 +343,7 @@ export default function App() {
                     <span
                       className={cn(
                         'rounded px-1.5 py-0.5 font-mono text-[10px] font-bold',
-                        active ? 'bg-white/20 text-white' : 'bg-white text-accent'
+                        active ? 'bg-indigo-950/45 text-white' : 'bg-white text-accent'
                       )}
                     >
                       {item.badge}
@@ -271,13 +355,35 @@ export default function App() {
           </div>
         </div>
 
-        {(activeTab === 'all' || activeTab === 'simulator') && <SimulatorWorkbench />}
-        {(activeTab === 'all' || activeTab === 'architect') && <FlowArchitect />}
-        {(activeTab === 'all' || activeTab === 'webhook-lab') && <WebhookSimulator />}
-        {(activeTab === 'all' || activeTab === 'fee-calc') && <FeeCalculator />}
-        {(activeTab === 'all' || activeTab === 'checklist') && <ReadinessChecklist />}
+        {(activeTab === 'all' || activeTab === 'simulator') && (
+          <DeferredSection eager={activeTab === 'simulator'} label="Payload & MRR Simulator">
+            <SimulatorWorkbench />
+          </DeferredSection>
+        )}
+        {(activeTab === 'all' || activeTab === 'architect') && (
+          <DeferredSection eager={activeTab === 'architect'} label="Flow Architect">
+            <FlowArchitect />
+          </DeferredSection>
+        )}
+        {(activeTab === 'all' || activeTab === 'webhook-lab') && (
+          <DeferredSection eager={activeTab === 'webhook-lab'} label="Webhook Lab">
+            <WebhookSimulator />
+          </DeferredSection>
+        )}
+        {(activeTab === 'all' || activeTab === 'fee-calc') && (
+          <DeferredSection eager={activeTab === 'fee-calc'} label="Fee Calculator">
+            <FeeCalculator />
+          </DeferredSection>
+        )}
+        {(activeTab === 'all' || activeTab === 'checklist') && (
+          <DeferredSection eager={activeTab === 'checklist'} label="Go-Live Audit">
+            <ReadinessChecklist />
+          </DeferredSection>
+        )}
         {(activeTab === 'all' || activeTab === 'guides') && (
-          <CodeGuides activeGuideId={activeGuideId} onSelectGuide={setActiveGuideId} />
+          <DeferredSection eager={activeTab === 'guides'} label="Code Guides">
+            <CodeGuides activeGuideId={activeGuideId} onSelectGuide={setActiveGuideId} />
+          </DeferredSection>
         )}
       </main>
 

@@ -3,32 +3,40 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Stripe Mastery Hub — Open-Access Stripe Developer Workbench</title>
+    <title>Stripe Mastery Hub — Interactive Webhooks &amp; Checkout Lab</title>
     <meta
       name="description"
-      content="In-browser Stripe engineering workbench: multi-runtime Payment Flow Generator (Node, Python, Go, Next.js), Web Crypto HMAC-SHA256 Stripe-Signature Simulator & Verifier, Processing Fee & Net Margin Calculator, and Idempotency Launch Checklist."
+      content="Build and test Stripe integrations free in-browser: multi-runtime Checkout flow generator, Web Crypto HMAC-SHA256 webhook verifier, and fee calculator."
     />
     <meta name="author" content="Neal Frazier" />
-    <meta name="robots" content="index, follow" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta name="theme-color" content="#0F172A" />
     <link rel="canonical" href="https://stripe-mastery-hub.nealfrazier.tech/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 
-    <!-- Fonts: Space Grotesk (Display), Inter (Body), JetBrains Mono (Code/Ledger) -->
+    <!-- Fonts: Space Grotesk (Display), Inter (Body), JetBrains Mono (Code/Ledger) — non-blocking -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap"
       rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap"
+      />
+    </noscript>
 
     <!-- OpenGraph -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Stripe Mastery Hub" />
-    <meta property="og:title" content="Stripe Mastery Hub — Open-Access Stripe Developer Workbench" />
+    <meta property="og:title" content="Stripe Mastery Hub — Interactive Webhooks &amp; Checkout Lab" />
     <meta
       property="og:description"
-      content="Generate Stripe payment architectures in Node, Python, Go & Next.js, verify HMAC-SHA256 webhook signatures with Web Crypto, and calculate exact processing fees & net margins locally."
+      content="Build and test Stripe integrations free in-browser: multi-runtime Checkout flow generator, Web Crypto HMAC-SHA256 webhook verifier, and fee calculator."
     />
     <meta property="og:url" content="https://stripe-mastery-hub.nealfrazier.tech/" />
     <meta property="og:image" content="https://stripe-mastery-hub.nealfrazier.tech/og-image.png" />
@@ -41,7 +49,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content="@1nc0gn30" />
     <meta name="twitter:creator" content="@1nc0gn30" />
-    <meta name="twitter:title" content="Stripe Mastery Hub — Open-Access Stripe Developer Workbench" />
+    <meta name="twitter:title" content="Stripe Mastery Hub — Interactive Webhooks &amp; Checkout Lab" />
     <meta
       name="twitter:description"
       content="Multi-runtime Stripe flow generator, Web Crypto HMAC-SHA256 webhook signature verifier, and processing fee calculator — 100% free and client-side."
@@ -54,11 +62,40 @@
         "@context": "https://schema.org",
         "@graph": [
           {
+            "@type": "Course",
+            "@id": "https://stripe-mastery-hub.nealfrazier.tech/#course",
+            "name": "Stripe Mastery Hub: Webhooks, Checkout & Billing Engineering",
+            "url": "https://stripe-mastery-hub.nealfrazier.tech/",
+            "description": "Free hands-on Stripe developer course and engineering lab covering Hosted Checkout, Subscriptions, Usage Meters, Connect splits, HMAC-SHA256 webhook verification, and go-live readiness audits.",
+            "isAccessibleForFree": true,
+            "inLanguage": "en",
+            "educationalLevel": "Intermediate to Advanced",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD",
+              "availability": "https://schema.org/InStock",
+              "category": "Free"
+            },
+            "hasCourseInstance": {
+              "@type": "CourseInstance",
+              "courseMode": "online",
+              "courseWorkload": "PT8H"
+            },
+            "provider": {
+              "@type": "Organization",
+              "name": "Neal Frazier Tech",
+              "url": "https://nullai.tech"
+            }
+          },
+          {
             "@type": "WebApplication",
+            "@id": "https://stripe-mastery-hub.nealfrazier.tech/#app",
             "name": "Stripe Mastery Hub",
             "url": "https://stripe-mastery-hub.nealfrazier.tech/",
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Web Browser",
+            "isAccessibleForFree": true,
             "description": "Open-access in-browser Stripe developer workbench featuring a multi-runtime Payment Flow Generator, Web Crypto HMAC-SHA256 Webhook Signature Simulator & Verifier, Processing Fee & Net Margin Calculator, and Idempotency Checklist.",
             "offers": {
               "@type": "Offer",
@@ -82,6 +119,7 @@
           },
           {
             "@type": "FAQPage",
+            "@id": "https://stripe-mastery-hub.nealfrazier.tech/#faq",
             "mainEntity": [
               {
                 "@type": "Question",
@@ -112,11 +150,29 @@
         ]
       }
     </script>
-      <link rel="stylesheet" href="/a11y/universal-a11y-i18n.css" />
+    <link rel="stylesheet" href="/a11y/universal-a11y-i18n.css" media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href="/a11y/universal-a11y-i18n.css" /></noscript>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="min-h-screen bg-bg text-ink">
+        <main>
+          <section class="relative border-b border-border bg-bg py-14 sm:py-20">
+            <div class="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <div class="max-w-3xl">
+                <h1 class="mt-5 font-display text-4xl font-bold tracking-tight text-ink sm:text-5xl lg:text-6xl">
+                  Architect, sign, and price <span class="text-accent">Stripe integrations.</span>
+                </h1>
+                <p class="mt-4 max-w-2xl text-base leading-relaxed text-muted sm:text-lg">
+                  An open-access engineering workbench for Stripe developers: generate multi-runtime payment flows, verify raw-body webhook signatures with Web Crypto, calculate exact settlement margins, and audit go-live readiness.
+                </p>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
-      <script defer src="/a11y/universal-a11y-i18n.js"></script>
+    <script defer src="/a11y/universal-a11y-i18n.js"></script>
   </body>
 </html>

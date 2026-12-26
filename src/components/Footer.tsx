@@ -4,6 +4,18 @@ import { Check, Coffee, Copy, CreditCard, ExternalLink } from 'lucide-react';
 const STRIPE_COFFEE_URL = 'https://buy.stripe.com/3cIfZg27PdKo2D64Ocfw40X';
 const SOLANA_TIP_ADDRESS = 'GG2eQbVh8ut1BK6j1A2tz7pSySdLpD38BgyEhGcxdXoK';
 
+const LEARNING_NETWORK = [
+  { label: 'C in 30 Days', href: 'https://c-in-30.nealfrazier.tech' },
+  { label: 'AI Mastery', href: 'https://ai-mastery.nealfrazier.tech' },
+  { label: 'Python 30', href: 'https://python-30.nealfrazier.tech' },
+  { label: 'Python Math', href: 'https://python-math.nealfrazier.tech' },
+  { label: 'Linux 30', href: 'https://30-days-linux-fundamentals.nealfrazier.tech' },
+  { label: 'PowerShell 30', href: 'https://learn-powershell-in-30-days.nealfrazier.tech' },
+  { label: 'JS Mastery', href: 'https://js-mastery-zero-to-hero.nealfrazier.tech' },
+  { label: 'CISA & GRC', href: 'https://cisa-grc-study-portal.nealfrazier.tech' },
+  { label: 'Stripe Mastery', href: 'https://stripe-mastery-hub.nealfrazier.tech', current: true },
+];
+
 export function Footer() {
   const [copiedSol, setCopiedSol] = useState(false);
 
@@ -44,7 +56,7 @@ export function Footer() {
               className="inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-bg px-3.5 font-mono text-xs font-medium text-ink transition-colors hover:border-accent"
             >
               {copiedSol ? (
-                <Check size={14} className="text-emerald-600" aria-hidden="true" />
+                <Check size={14} className="text-emerald-700" aria-hidden="true" />
               ) : (
                 <Copy size={14} className="text-muted" aria-hidden="true" />
               )}
@@ -55,7 +67,7 @@ export function Footer() {
 
         {/* Clean Attribution Row */}
         <div className="flex flex-col items-start justify-between gap-4 border-t border-border pt-6 text-xs text-muted md:flex-row md:items-center">
-          <div className="flex items-center gap-2 text-ink">
+          <div className="flex flex-wrap items-center gap-2 text-ink">
             <span className="flex h-6 w-6 items-center justify-center rounded-md bg-accent text-white">
               <CreditCard size={13} aria-hidden="true" />
             </span>
@@ -71,7 +83,7 @@ export function Footer() {
               href="https://github.com/1nc0gn30/stripe-mastery-hub"
               target="_blank"
               rel="noopener noreferrer"
-              className="font-medium text-muted transition-colors hover:text-ink"
+              className="font-medium text-ink underline underline-offset-2 transition-colors hover:text-accent"
             >
               GitHub Repo
             </a>
@@ -79,13 +91,13 @@ export function Footer() {
               href="https://nullai.tech"
               target="_blank"
               rel="noopener noreferrer"
-              className="font-medium text-muted transition-colors hover:text-ink"
+              className="font-medium text-ink underline underline-offset-2 transition-colors hover:text-accent"
             >
               NullAI Platform
             </a>
             <a
               href={`solana:${SOLANA_TIP_ADDRESS}`}
-              className="font-mono text-[11px] text-muted transition-colors hover:text-ink"
+              className="font-mono text-[11px] text-ink underline underline-offset-2 transition-colors hover:text-accent"
             >
               Solana URI
             </a>
@@ -93,12 +105,38 @@ export function Footer() {
               href="https://docs.stripe.com"
               target="_blank"
               rel="noopener noreferrer"
-              className="font-medium text-muted transition-colors hover:text-ink"
+              className="font-medium text-ink underline underline-offset-2 transition-colors hover:text-accent"
             >
               Stripe Docs
             </a>
           </div>
         </div>
+
+        {/* Free 30-Day Learning Network */}
+        <nav
+          aria-label="Free 30-Day Learning Network"
+          className="mt-6 border-t border-border pt-5"
+        >
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-widest text-muted">
+            Free 30-Day Learning Network
+          </p>
+          <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-2 text-xs">
+            {LEARNING_NETWORK.map((course) => (
+              <a
+                key={course.href}
+                href={course.href}
+                aria-current={course.current ? 'page' : undefined}
+                className={
+                  course.current
+                    ? 'font-bold text-accent underline underline-offset-2'
+                    : 'font-medium text-ink underline underline-offset-2 transition-colors hover:text-accent'
+                }
+              >
+                {course.label}
+              </a>
+            ))}
+          </div>
+        </nav>
       </div>
     </footer>
   );
