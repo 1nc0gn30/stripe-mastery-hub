@@ -177,92 +177,188 @@ await stripe.disputes.update(disputeId, {
   },
 ];
 
+export type ChecklistCategory =
+  | 'Webhooks'
+  | 'Idempotency'
+  | 'SCA / 3DS'
+  | 'Tax'
+  | 'Dunning'
+  | 'Radar Fraud'
+  | 'Key Rotation';
+
 export interface ChecklistItem {
   id: string;
-  category: 'Idempotency' | 'Webhooks' | 'Security' | 'Go-Live';
+  category: ChecklistCategory;
+  severity: 'Blocker' | 'Critical' | 'Recommended';
   title: string;
   detail: string;
+  verifyHint: string;
 }
 
 export const READINESS_CHECKLIST: ChecklistItem[] = [
-  {
-    id: 'idem-keys',
-    category: 'Idempotency',
-    title: 'Attach Idempotency-Key to every mutating POST',
-    detail: 'Use deterministic per-intent keys (e.g., checkout_{orderId}) so network retries never double-charge.',
-  },
-  {
-    id: 'idem-event-table',
-    category: 'Idempotency',
-    title: 'Deduplicate webhooks via UNIQUE(stripe_event_id)',
-    detail: 'Store processed event.id rows inside the same DB transaction as order fulfillment.',
-  },
-  {
-    id: 'idem-out-of-order',
-    category: 'Idempotency',
-    title: 'Handle out-of-order event delivery',
-    detail: 'Compare event.created or fetch canonical resource state when subscription events arrive out of sequence.',
-  },
+  // Webhooks (3)
   {
     id: 'wh-raw-body',
     category: 'Webhooks',
+    severity: 'Blocker',
     title: 'Verify Stripe-Signature against raw request bytes',
     detail: 'Parse JSON only after constructEvent() passes; body re-serialization breaks HMAC-SHA256 verification.',
+    verifyHint: 'Test with 1-byte tampered payload and confirm HTTP 400 rejection.',
   },
   {
     id: 'wh-fast-ack',
     category: 'Webhooks',
-    title: 'Return HTTP 200 within 5 seconds',
-    detail: 'Enqueue slow email, PDF invoice, or warehouse calls to a background worker after recording the event.',
+    severity: 'Critical',
+    title: 'Return HTTP 200 within 5 seconds & queue heavy work',
+    detail: 'Enqueue slow email, PDF invoice, or warehouse sync to a background worker after persisting the event.',
+    verifyHint: 'Monitor p95 webhook latency in Stripe Workbench (< 1,500ms target).',
   },
   {
     id: 'wh-replay-window',
     category: 'Webhooks',
+    severity: 'Critical',
     title: 'Enforce 300-second timestamp replay tolerance',
     detail: 'Reject stale signed headers to prevent replay attacks against fulfillment endpoints.',
+    verifyHint: 'Confirm default tolerance=300 is not disabled in constructEvent().',
+  },
+
+  // Idempotency (3)
+  {
+    id: 'idem-keys',
+    category: 'Idempotency',
+    severity: 'Blocker',
+    title: 'Attach deterministic Idempotency-Key to every mutating POST',
+    detail: 'Use per-intent keys (e.g., checkout_{orderId}) so network retries never double-charge customers.',
+    verifyHint: 'Replay the exact POST twice with same key and verify identical PaymentIntent ID.',
   },
   {
-    id: 'sec-server-keys',
-    category: 'Security',
-    title: 'Keep sk_live_ and whsec_ strictly server-side',
-    detail: 'Use restricted API keys (rk_live_) with least-privilege permissions per microservice.',
+    id: 'idem-event-table',
+    category: 'Idempotency',
+    severity: 'Blocker',
+    title: 'Deduplicate webhooks via UNIQUE(stripe_event_id)',
+    detail: 'Store processed event.id rows inside the same DB transaction as order fulfillment to survive retries.',
+    verifyHint: 'Run stripe events resend evt_... and verify fulfillment executes exactly once.',
   },
   {
-    id: 'sec-price-server',
-    category: 'Security',
-    title: 'Resolve prices and amounts on the server',
-    detail: 'Never accept unit_amount or discount percentages directly from untrusted browser payloads.',
+    id: 'idem-out-of-order',
+    category: 'Idempotency',
+    severity: 'Critical',
+    title: 'Reconcile out-of-order subscription & payment events',
+    detail: 'Compare event.created timestamps or fetch canonical resource state before overwriting local status.',
+    verifyHint: 'Ensure stale updated events cannot downgrade an active subscription state.',
+  },
+
+  // SCA / 3DS (2)
+  {
+    id: 'sca-requires-action',
+    category: 'SCA / 3DS',
+    severity: 'Blocker',
+    title: 'Handle 3D Secure requires_action challenges cleanly',
+    detail: 'Use Stripe Checkout, Payment Element, or stripe.handleNextAction() so European EEA/UK cards never fail silently.',
+    verifyHint: 'Run a test checkout with pm_card_authenticationRequired and complete the 3DS modal.',
   },
   {
-    id: 'sec-api-version',
-    category: 'Security',
-    title: 'Pin explicit Stripe API version in SDK init',
-    detail: 'Prevent unexpected webhook payload schema drift across account upgrades.',
+    id: 'sca-off-session-recovery',
+    category: 'SCA / 3DS',
+    severity: 'Critical',
+    title: 'Handle off-session invoice.payment_action_required',
+    detail: 'Email customers the hosted_invoice_url when recurring renewals trigger bank-mandated 3DS authentication.',
+    verifyHint: 'Trigger invoice.payment_action_required via Stripe CLI and verify recovery link.',
+  },
+
+  // Tax (2)
+  {
+    id: 'tax-automatic-prices',
+    category: 'Tax',
+    severity: 'Critical',
+    title: 'Configure Stripe Tax automatic_tax & Price tax_behavior',
+    detail: 'Set explicit tax_behavior (exclusive/inclusive) and valid product tax codes on every active Price.',
+    verifyHint: 'Confirm tax line item appears in Checkout Preview for a registered US/EU address.',
   },
   {
-    id: 'live-keys-webhooks',
-    category: 'Go-Live',
-    title: 'Swap pk_test / sk_test and register live webhook URL',
-    detail: 'Live mode requires its own webhook endpoint and separate whsec_ signing secret.',
+    id: 'tax-registrations-address',
+    category: 'Tax',
+    severity: 'Recommended',
+    title: 'Verify tax registrations, nexus alerts & address collection',
+    detail: 'Collect billing/shipping address (customer_update.address = auto) and audit active jurisdictional registrations.',
+    verifyHint: 'Inspect Dashboard -> Tax -> Registrations & Threshold monitoring.',
+  },
+
+  // Dunning / Failed Payments (3)
+  {
+    id: 'dunning-smart-retries',
+    category: 'Dunning',
+    severity: 'Critical',
+    title: 'Enable Smart Retries & invoice.payment_failed grace flow',
+    detail: 'Configure Stripe Billing retry cadence (4 retries over 2–3 weeks) and send automated failed-payment alerts.',
+    verifyHint: 'Check Dashboard -> Billing -> Revenue Recovery -> Retries & customer emails.',
   },
   {
-    id: 'live-payout-tax',
-    category: 'Go-Live',
-    title: 'Verify payout bank account, statement descriptor & tax settings',
-    detail: 'Set a recognizable statement descriptor to reduce friendly-fraud chargebacks.',
+    id: 'dunning-billing-portal',
+    category: 'Dunning',
+    severity: 'Critical',
+    title: 'Expose self-serve Stripe Billing Portal for card updates',
+    detail: 'Allow past_due customers to update expired cards, download invoices, and manage plans without support tickets.',
+    verifyHint: 'Create a live Billing Portal session and verify return_url + allowed actions.',
   },
   {
-    id: 'live-canary',
-    category: 'Go-Live',
-    title: 'Run a $1.00 live canary payment and refund',
-    detail: 'Confirm live checkout, webhook 200 log, database fulfillment row, and refund flow end to end.',
+    id: 'dunning-entitlement-sync',
+    category: 'Dunning',
+    severity: 'Blocker',
+    title: 'Revoke or downgrade access cleanly on unpaid / deleted',
+    detail: 'Handle customer.subscription.deleted and status=unpaid transitions deterministically without breaking active grace periods.',
+    verifyHint: 'Simulate renewal failure with Stripe Test Clocks and confirm entitlement transition.',
+  },
+
+  // Radar Fraud (2)
+  {
+    id: 'radar-rules-cvc',
+    category: 'Radar Fraud',
+    severity: 'Critical',
+    title: 'Audit Radar rules for CVC/AVS mismatch & high risk_score',
+    detail: 'Block failed CVC checks, configure risk-score thresholds (> 75 block / > 65 review), and tune velocity limits.',
+    verifyHint: 'Verify pm_card_radarBlock triggers an automated Radar block in test mode.',
+  },
+  {
+    id: 'radar-signals-disputes',
+    category: 'Radar Fraud',
+    severity: 'Recommended',
+    title: 'Load Stripe.js across pages & log dispute evidence trails',
+    detail: 'Include Stripe.js site-wide for advanced fraud signal detection and persist IP, timestamp & usage logs for chargebacks.',
+    verifyHint: 'Confirm charge.dispute.created alerts route to an on-call inbox or Slack channel.',
+  },
+
+  // Key Rotation & Go-Live (3)
+  {
+    id: 'keys-restricted-rotation',
+    category: 'Key Rotation',
+    severity: 'Blocker',
+    title: 'Scope least-privilege rk_live_ keys & rotation runbook',
+    detail: 'Keep sk_live_ / whsec_ strictly server-side, assign scoped Restricted Keys per service, and test zero-downtime key rolling.',
+    verifyHint: 'Verify zero secret keys appear in client bundles (grep dist/ for sk_live_ or whsec_).',
+  },
+  {
+    id: 'keys-live-endpoint-version',
+    category: 'Key Rotation',
+    severity: 'Blocker',
+    title: 'Register live webhook URL, live whsec_ & pinned API version',
+    detail: 'Live mode requires its own endpoint secret; pin an explicit apiVersion in SDK init to prevent schema drift.',
+    verifyHint: 'Confirm live webhook endpoint listens only to required event types and returns 200.',
+  },
+  {
+    id: 'keys-canary-descriptor',
+    category: 'Key Rotation',
+    severity: 'Blocker',
+    title: 'Run $1.00 live canary payment + refund & verify descriptor',
+    detail: 'Set a recognizable statement descriptor to curb friendly fraud, then verify a full $1.00 live charge, webhook, DB write, and refund.',
+    verifyHint: 'Inspect live Dashboard -> Events & DB audit row before opening public traffic.',
   },
 ];
 
 export const DEVELOPER_FAQ = [
   {
     q: 'Do any tools in Stripe Mastery Hub send my webhook secrets or payloads to a server?',
-    a: 'No. The Flow Architect, HMAC-SHA256 Webhook Simulator, Fee Calculator, and Readiness Checklist all execute locally in your browser using deterministic TypeScript and the Web Crypto API. Optional BYOK Gemini requests are only made if you explicitly paste your own API key.',
+    a: 'No. The Flow Architect, HMAC-SHA256 Webhook Simulator, Fee & MRR Calculator, and Readiness Checklist all execute 100% locally in your browser using deterministic TypeScript and the Web Crypto API with zero external API keys or network calls.',
   },
   {
     q: 'Why does Stripe webhook signature verification fail even when my whsec_ secret is right?',

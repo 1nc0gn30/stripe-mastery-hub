@@ -1,15 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
+  Bookmark,
   Check,
   Copy,
-  KeyRound,
+  Database,
   Layers,
-  Loader2,
   Play,
   Server,
-  ShieldAlert,
+  SlidersHorizontal,
   Terminal,
+  Trash2,
   Webhook,
 } from 'lucide-react';
 import {
@@ -19,10 +20,24 @@ import {
   LANGUAGE_LABELS,
 } from '../lib/flowEngine';
 import {
+  DEFAULT_SPEC_MODIFIERS,
   FlowGenerationOutput,
+  SpecModifiers,
   generateFlowArchitecture,
 } from '../services/flowArchitectService';
 import { cn } from '../lib/utils';
+
+const SAVED_SPECS_KEY = 'stripe-mastery-hub:saved-blueprints:v1';
+
+interface SavedBlueprintRecord {
+  id: string;
+  label: string;
+  category: FlowCategory;
+  language: CodeLanguage;
+  prompt: string;
+  modifiers: SpecModifiers;
+  savedAt: string;
+}
 
 const SCENARIO_PRESETS: Array<{
   id: FlowCategory;
@@ -61,68 +76,149 @@ const SCENARIO_PRESETS: Array<{
   },
 ];
 
+const MODIFIER_OPTIONS: Array<{ key: keyof SpecModifiers; label: string }> = [
+  { key: 'stripeTax', label: 'Stripe Tax' },
+  { key: 'idempotencyTable', label: 'SQL Idempotency' },
+  { key: 'freeTrial', label: '14-Day Trial' },
+  { key: 'promoCodes', label: 'Promo Codes' },
+  { key: 'annualDiscount', label: 'Annual Tiers' },
+  { key: 'connectSplit', label: 'Connect Split' },
+];
+
 const LANGUAGES: CodeLanguage[] = ['node', 'python', 'go', 'nextjs'];
 
 export function FlowArchitect() {
   const [selectedCategory, setSelectedCategory] = useState<FlowCategory>('checkout');
   const [selectedLanguage, setSelectedLanguage] = useState<CodeLanguage>('node');
   const [prompt, setPrompt] = useState('');
-  const [showByok, setShowByok] = useState(false);
-  const [byokKey, setByokKey] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [modifiers, setModifiers] = useState<SpecModifiers>(DEFAULT_SPEC_MODIFIERS);
+  const [codeTab, setCodeTab] = useState<'code' | 'sql'>('code');
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedEnv, setCopiedEnv] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+  const [savedSpecs, setSavedSpecs] = useState<SavedBlueprintRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_SPECS_KEY);
+      return raw ? (JSON.parse(raw) as SavedBlueprintRecord[]) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [result, setResult] = useState<FlowGenerationOutput>({
     blueprint: FLOW_BLUEPRINTS.checkout,
     recommendedLanguage: 'node',
     source: 'local-engine',
+    customMarkdown: '',
+    schemaSql: '',
+    modifiersApplied: ['Stripe Tax', 'Idempotent Fulfillment'],
   });
+
+  useEffect(() => {
+    let active = true;
+    generateFlowArchitecture({
+      prompt,
+      explicitCategory: prompt.trim() ? undefined : selectedCategory,
+      modifiers,
+    }).then((out) => {
+      if (active) setResult(out);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedCategory, modifiers]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVED_SPECS_KEY, JSON.stringify(savedSpecs));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [savedSpecs]);
 
   const handleSelectScenario = (category: FlowCategory) => {
     setSelectedCategory(category);
-    setResult({
-      blueprint: FLOW_BLUEPRINTS[category],
-      recommendedLanguage: selectedLanguage,
-      source: 'local-engine',
-    });
+    setPrompt('');
+  };
+
+  const toggleModifier = (key: keyof SpecModifiers) => {
+    setModifiers((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-    try {
-      const output = await generateFlowArchitecture({
-        prompt,
-        explicitCategory: prompt.trim() ? undefined : selectedCategory,
-        byokApiKey: showByok ? byokKey : undefined,
-      });
-      setResult(output);
-      setSelectedCategory(output.blueprint.id);
-      if (prompt.trim()) {
-        setSelectedLanguage(output.recommendedLanguage);
-      }
-    } finally {
-      setLoading(false);
+    const output = await generateFlowArchitecture({
+      prompt,
+      explicitCategory: prompt.trim() ? undefined : selectedCategory,
+      modifiers,
+    });
+    setResult(output);
+    setSelectedCategory(output.blueprint.id);
+    if (prompt.trim()) {
+      setSelectedLanguage(output.recommendedLanguage);
     }
+  };
+
+  const handleSaveSpec = () => {
+    const label = prompt.trim()
+      ? prompt.trim().slice(0, 48)
+      : `${result.blueprint.title} (${LANGUAGE_LABELS[selectedLanguage]})`;
+    const record: SavedBlueprintRecord = {
+      id: `${Date.now()}`,
+      label,
+      category: result.blueprint.id,
+      language: selectedLanguage,
+      prompt: prompt.trim(),
+      modifiers,
+      savedAt: new Date().toLocaleDateString(),
+    };
+    setSavedSpecs((prev) => [record, ...prev].slice(0, 8));
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 1800);
+  };
+
+  const handleLoadSaved = async (rec: SavedBlueprintRecord) => {
+    setSelectedCategory(rec.category);
+    setSelectedLanguage(rec.language);
+    setPrompt(rec.prompt);
+    setModifiers(rec.modifiers);
+    const out = await generateFlowArchitecture({
+      prompt: rec.prompt,
+      explicitCategory: rec.prompt ? undefined : rec.category,
+      modifiers: rec.modifiers,
+    });
+    setResult(out);
+  };
+
+  const handleDeleteSaved = (id: string) => {
+    setSavedSpecs((prev) => prev.filter((item) => item.id !== id));
   };
 
   const activeCode = result.blueprint.code[selectedLanguage];
 
   const handleCopyCode = async () => {
-    await navigator.clipboard.writeText(activeCode.snippet);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 1800);
+    const content = codeTab === 'sql' ? result.schemaSql : activeCode.snippet;
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // Clipboard fallback ignored
+    }
   };
 
   const handleCopyEnv = async () => {
-    await navigator.clipboard.writeText(result.blueprint.envVars.join('\n'));
-    setCopiedEnv(true);
-    setTimeout(() => setCopiedEnv(false), 1800);
+    try {
+      await navigator.clipboard.writeText(result.blueprint.envVars.join('\n'));
+      setCopiedEnv(true);
+      setTimeout(() => setCopiedEnv(false), 1800);
+    } catch {
+      // Clipboard fallback ignored
+    }
   };
 
   return (
-    <section id="architect" className="border-b border-border bg-white py-16 sm:py-20">
+    <section id="architect" className="border-b border-border bg-white py-14 sm:py-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
@@ -133,23 +229,14 @@ export function FlowArchitect() {
               Generate production Stripe flows in 4 runtimes
             </h2>
             <p className="mt-2 max-w-2xl text-sm text-muted sm:text-base">
-              Pick an architecture or describe your stack below. Runs 100% deterministically in-browser with zero backend keys required.
+              Pick an architecture, toggle production invariants, or describe your stack. Runs 100% offline in your browser with zero external API keys.
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowByok((prev) => !prev)}
-              className={cn(
-                'inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3.5 text-xs font-semibold transition-colors',
-                showByok
-                  ? 'border-accent bg-accent/5 text-accent'
-                  : 'border-border bg-bg text-muted hover:text-ink'
-              )}
-            >
-              <KeyRound size={14} aria-hidden="true" />
-              {showByok ? 'BYOK Gemini: On' : 'Optional BYOK AI'}
-            </button>
+            <span className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 font-mono text-xs font-semibold text-emerald-800">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+              100% Offline Engine
+            </span>
           </div>
         </div>
 
@@ -177,7 +264,7 @@ export function FlowArchitect() {
           })}
         </div>
 
-        {/* Prompt Input Form */}
+        {/* Prompt Input & Spec Modifiers Form */}
         <form onSubmit={handleGenerate} className="mb-8 rounded-2xl border border-border bg-bg p-4 sm:p-5">
           <div className="flex flex-col gap-3">
             <label htmlFor="flow-prompt" className="text-xs font-semibold uppercase tracking-wider text-muted">
@@ -192,22 +279,35 @@ export function FlowArchitect() {
               className="w-full resize-none rounded-xl border border-border bg-white px-4 py-3 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none"
             />
 
-            {showByok && (
-              <div className="rounded-xl border border-accent/25 bg-white p-3">
-                <label htmlFor="byok-gemini-key" className="block text-xs font-semibold text-ink">
-                  Optional Gemini API Key (stays in browser memory only — never stored or proxied)
-                </label>
-                <input
-                  id="byok-gemini-key"
-                  type="password"
-                  autoComplete="off"
-                  value={byokKey}
-                  onChange={(e) => setByokKey(e.target.value)}
-                  placeholder="AIza... (leave blank to use deterministic local engine)"
-                  className="mt-1.5 h-10 w-full rounded-lg border border-border bg-bg px-3 font-mono text-xs text-ink focus:border-accent focus:outline-none"
-                />
+            {/* Interactive Architecture Modifiers */}
+            <div className="rounded-xl border border-border bg-white p-3">
+              <div className="mb-2 flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-muted">
+                <SlidersHorizontal size={12} className="text-accent" aria-hidden="true" />
+                Architecture Modifiers (updates SQL schema &amp; checklist live)
               </div>
-            )}
+              <div className="flex flex-wrap gap-2">
+                {MODIFIER_OPTIONS.map((opt) => {
+                  const active = modifiers[opt.key];
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleModifier(opt.key)}
+                      className={cn(
+                        'min-h-[36px] rounded-lg border px-3 text-xs font-semibold transition-colors',
+                        active
+                          ? 'border-accent bg-accent/10 text-accent'
+                          : 'border-border bg-bg text-muted hover:text-ink'
+                      )}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -217,32 +317,63 @@ export function FlowArchitect() {
                     key={preset.id}
                     type="button"
                     onClick={() => setPrompt(preset.samplePrompt)}
-                    className="rounded-md border border-border bg-white px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:border-accent/50 hover:text-ink"
+                    className="min-h-[36px] rounded-md border border-border bg-white px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:border-accent/50 hover:text-ink"
                   >
                     {preset.label}
                   </button>
                 ))}
               </div>
-              <button
-                type="submit"
-                disabled={loading}
-                className="inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-semibold text-white transition-colors hover:bg-accent/90 disabled:opacity-60"
-              >
-                {loading ? (
-                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-                ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveSpec}
+                  className="inline-flex h-11 items-center gap-1.5 rounded-lg border border-border bg-white px-4 text-xs font-semibold text-ink transition-colors hover:border-accent"
+                >
+                  {savedNotice ? <Check size={14} className="text-emerald-600" /> : <Bookmark size={14} className="text-accent" />}
+                  {savedNotice ? 'Saved Locally' : 'Save Spec'}
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-semibold text-white transition-colors hover:bg-accent/90"
+                >
                   <Play size={15} aria-hidden="true" />
-                )}
-                Build Architecture
-              </button>
+                  Build Architecture
+                </button>
+              </div>
             </div>
           </div>
         </form>
 
-        {result.warning && (
-          <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
-            <ShieldAlert size={16} className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
-            <span>{result.warning}</span>
+        {/* Saved Specs Drawer Strip */}
+        {savedSpecs.length > 0 && (
+          <div className="mb-6 rounded-xl border border-border bg-bg p-3.5">
+            <p className="mb-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Saved Offline Blueprints ({savedSpecs.length})
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {savedSpecs.map((spec) => (
+                <div
+                  key={spec.id}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleLoadSaved(spec)}
+                    className="font-medium text-ink hover:text-accent"
+                  >
+                    {spec.label}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSaved(spec.id)}
+                    aria-label={`Remove saved spec ${spec.label}`}
+                    className="p-0.5 text-muted hover:text-rose-600"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -256,7 +387,7 @@ export function FlowArchitect() {
                   {result.blueprint.eyebrow}
                 </span>
                 <span className="rounded-md border border-border bg-white px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-muted">
-                  {result.source === 'byok-gemini' ? 'BYOK + Spec' : 'Local Engine'}
+                  Local Engine
                 </span>
               </div>
               <h3 className="mt-2 font-display text-xl font-bold text-ink">
@@ -275,7 +406,7 @@ export function FlowArchitect() {
                   {result.blueprint.requiredEvents.map((evt) => (
                     <code
                       key={evt}
-                      className="rounded-md border border-border bg-white px-2 py-1 font-mono text-[11px] text-ink"
+                      className="break-all rounded-md border border-border bg-white px-2 py-1 font-mono text-[11px] text-ink"
                     >
                       {evt}
                     </code>
@@ -354,7 +485,7 @@ export function FlowArchitect() {
             </div>
           </div>
 
-          {/* Right Column: Multi-Language Production Code */}
+          {/* Right Column: Multi-Language Production Code & SQL Schema */}
           <div className="flex min-w-0 flex-col gap-5 lg:col-span-7">
             <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-console shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-4 py-3">
@@ -364,11 +495,14 @@ export function FlowArchitect() {
                       key={lang}
                       type="button"
                       role="tab"
-                      aria-selected={selectedLanguage === lang}
-                      onClick={() => setSelectedLanguage(lang)}
+                      aria-selected={codeTab === 'code' && selectedLanguage === lang}
+                      onClick={() => {
+                        setCodeTab('code');
+                        setSelectedLanguage(lang);
+                      }}
                       className={cn(
                         'min-h-[36px] rounded-md px-3 font-mono text-xs font-medium transition-colors',
-                        selectedLanguage === lang
+                        codeTab === 'code' && selectedLanguage === lang
                           ? 'bg-accent text-white'
                           : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                       )}
@@ -376,6 +510,21 @@ export function FlowArchitect() {
                       {LANGUAGE_LABELS[lang]}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={codeTab === 'sql'}
+                    onClick={() => setCodeTab('sql')}
+                    className={cn(
+                      'inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3 font-mono text-xs font-medium transition-colors',
+                      codeTab === 'sql'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    )}
+                  >
+                    <Database size={12} aria-hidden="true" />
+                    Postgres SQL
+                  </button>
                 </div>
 
                 <button
@@ -388,21 +537,21 @@ export function FlowArchitect() {
                   ) : (
                     <Copy size={13} aria-hidden="true" />
                   )}
-                  {copiedCode ? 'Copied' : 'Copy Code'}
+                  {copiedCode ? 'Copied' : codeTab === 'sql' ? 'Copy SQL' : 'Copy Code'}
                 </button>
               </div>
 
-              <div className="flex items-center justify-between border-b border-slate-800/80 px-4 py-2 font-mono text-[11px] text-slate-400">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-4 py-2 font-mono text-[11px] text-slate-400">
                 <span className="flex items-center gap-1.5">
                   <Terminal size={12} aria-hidden="true" />
-                  {activeCode.filename}
+                  {codeTab === 'sql' ? 'migrations/001_stripe_ledger.sql' : activeCode.filename}
                 </span>
                 <span>Pinned API: 2025-02-24.acacia</span>
               </div>
 
               <div className="flex-1 overflow-x-auto p-5">
                 <pre className="font-mono text-xs leading-relaxed text-slate-100">
-                  <code>{activeCode.snippet}</code>
+                  <code>{codeTab === 'sql' ? result.schemaSql : activeCode.snippet}</code>
                 </pre>
               </div>
 
@@ -419,11 +568,23 @@ export function FlowArchitect() {
             </div>
 
             {result.customMarkdown && (
-              <div className="rounded-2xl border border-accent/30 bg-white p-6">
-                <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
-                  BYOK GEMINI CUSTOM ADDENDUM
-                </p>
-                <div className="prose prose-sm mt-3 max-w-none text-ink">
+              <div className="rounded-2xl border border-accent/25 bg-white p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-accent">
+                    DETERMINISTIC OFFLINE ARCHITECTURE BRIEF
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {result.modifiersApplied.map((mod) => (
+                      <span
+                        key={mod}
+                        className="rounded-md bg-bg px-2 py-0.5 font-mono text-[10px] font-semibold text-muted"
+                      >
+                        {mod}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="prose prose-sm mt-3 max-w-none text-xs leading-relaxed text-ink">
                   <ReactMarkdown>{result.customMarkdown}</ReactMarkdown>
                 </div>
               </div>

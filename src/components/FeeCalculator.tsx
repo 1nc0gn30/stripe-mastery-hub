@@ -1,11 +1,13 @@
-import React, { useMemo, useState } from 'react';
-import { Calculator, ArrowLeftRight, TrendingUp } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Calculator, ArrowLeftRight, TrendingUp, Repeat } from 'lucide-react';
 import {
   PAYMENT_RAILS,
   PaymentRailId,
   calculateStripeFees,
 } from '../lib/feeCalculator';
 import { cn } from '../lib/utils';
+
+const MRR_STORAGE_KEY = 'stripe-mastery-hub:mrr-model:v1';
 
 const fmtUsd = (val: number) =>
   new Intl.NumberFormat('en-US', {
@@ -26,6 +28,51 @@ export function FeeCalculator() {
   const [includeInvoicing, setIncludeInvoicing] = useState(false);
   const [platformFeePercent, setPlatformFeePercent] = useState<number>(0);
   const [monthlyTransactions, setMonthlyTransactions] = useState<number>(250);
+
+  // SaaS MRR & Net Margin Modeler (persisted locally)
+  const [saasSubscribers, setSaasSubscribers] = useState<number>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MRR_STORAGE_KEY) || '{}');
+      return typeof saved.saasSubscribers === 'number' ? saved.saasSubscribers : 180;
+    } catch {
+      return 180;
+    }
+  });
+  const [saasPlanPrice, setSaasPlanPrice] = useState<number>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MRR_STORAGE_KEY) || '{}');
+      return typeof saved.saasPlanPrice === 'number' ? saved.saasPlanPrice : 49;
+    } catch {
+      return 49;
+    }
+  });
+  const [annualSharePct, setAnnualSharePct] = useState<number>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MRR_STORAGE_KEY) || '{}');
+      return typeof saved.annualSharePct === 'number' ? saved.annualSharePct : 25;
+    } catch {
+      return 25;
+    }
+  });
+  const [monthlyChurnPct, setMonthlyChurnPct] = useState<number>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MRR_STORAGE_KEY) || '{}');
+      return typeof saved.monthlyChurnPct === 'number' ? saved.monthlyChurnPct : 3.5;
+    } catch {
+      return 3.5;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        MRR_STORAGE_KEY,
+        JSON.stringify({ saasSubscribers, saasPlanPrice, annualSharePct, monthlyChurnPct })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [saasSubscribers, saasPlanPrice, annualSharePct, monthlyChurnPct]);
 
   const selectedRail = PAYMENT_RAILS.find((r) => r.id === railId) ?? PAYMENT_RAILS[0];
 
@@ -72,25 +119,86 @@ export function FeeCalculator() {
     [calc.grossAmount, includeBilling, includeTax, includeInvoicing, platformFeePercent, monthlyTransactions]
   );
 
+  const mrrModel = useMemo(() => {
+    const monthlySubs = Math.round(saasSubscribers * (1 - annualSharePct / 100));
+    const annualSubs = Math.max(0, saasSubscribers - monthlySubs);
+    const annualCharge = Math.round(saasPlanPrice * 10 * 100) / 100; // 2 months free standard SaaS annual
+    const monthlyUnit = calculateStripeFees({
+      amount: saasPlanPrice,
+      mode: 'standard',
+      railId,
+      customPercentFee: customPercent,
+      customFixedFee: customFixed,
+      includeBilling: true,
+      includeTax,
+      includeInvoicing,
+      platformFeePercent,
+      monthlyTransactions: Math.max(1, monthlySubs),
+    });
+    const annualUnit = calculateStripeFees({
+      amount: annualCharge,
+      mode: 'standard',
+      railId,
+      customPercentFee: customPercent,
+      customFixedFee: customFixed,
+      includeBilling: true,
+      includeTax,
+      includeInvoicing,
+      platformFeePercent,
+      monthlyTransactions: Math.max(1, annualSubs),
+    });
+
+    const grossMrr = monthlySubs * saasPlanPrice + annualSubs * (annualCharge / 12);
+    const monthlyFeeDrag =
+      monthlySubs * monthlyUnit.totalFees + annualSubs * (annualUnit.totalFees / 12);
+    const netMrr = Math.max(0, grossMrr - monthlyFeeDrag);
+    const netArr = netMrr * 12;
+    const feeDragPct = grossMrr > 0 ? (monthlyFeeDrag / grossMrr) * 100 : 0;
+    const avgLifetimeMonths = monthlyChurnPct > 0 ? 100 / monthlyChurnPct : 36;
+    const netLtv = (saasSubscribers > 0 ? netMrr / saasSubscribers : 0) * avgLifetimeMonths;
+
+    return {
+      monthlySubs,
+      annualSubs,
+      grossMrr,
+      monthlyFeeDrag,
+      netMrr,
+      netArr,
+      feeDragPct,
+      netLtv,
+    };
+  }, [
+    saasSubscribers,
+    saasPlanPrice,
+    annualSharePct,
+    monthlyChurnPct,
+    railId,
+    customPercent,
+    customFixed,
+    includeTax,
+    includeInvoicing,
+    platformFeePercent,
+  ]);
+
   const achSavingsPerTx = Math.max(0, calc.totalStripeFee - achComparison.totalStripeFee);
 
   return (
-    <section id="fee-calc" className="border-b border-border bg-white py-16 sm:py-20">
+    <section id="fee-calc" className="border-b border-border bg-white py-14 sm:py-20">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
             <p className="font-mono text-xs font-semibold uppercase tracking-[0.2em] text-accent">
-              03 / UNIT ECONOMICS
+              03 / UNIT ECONOMICS &amp; MRR
             </p>
             <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
-              Stripe Processing Fee &amp; Net Margin Calculator
+              Stripe Fee, MRR &amp; Net Margin Calculator
             </h2>
             <p className="mt-2 max-w-2xl text-sm text-muted sm:text-base">
-              Model domestic cards, international FX surcharges, ACH $5 caps, Billing/Tax add-ons, Connect platform splits, and exact reverse gross-up pricing.
+              Model domestic cards, international FX surcharges, ACH $5 caps, Billing/Tax add-ons, Connect platform splits, exact reverse gross-up pricing, and recurring SaaS Net MRR/LTV.
             </p>
           </div>
 
-          <div className="inline-flex rounded-xl border border-border bg-bg p-1" role="group" aria-label="Calculation mode">
+          <div className="inline-flex flex-wrap rounded-xl border border-border bg-bg p-1" role="group" aria-label="Calculation mode">
             <button
               type="button"
               onClick={() => setMode('standard')}
@@ -304,7 +412,7 @@ export function FeeCalculator() {
           {/* Right Live Breakdown */}
           <div className="flex flex-col gap-5 lg:col-span-6">
             <div className="rounded-2xl border border-border bg-console p-6 text-white">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-slate-400">
                   <Calculator size={14} className="text-accent" aria-hidden="true" />
                   Per-Transaction Settlement
@@ -434,6 +542,104 @@ export function FeeCalculator() {
                   ) due to the $5.00 ACH cap.
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+
+        {/* SaaS MRR, ARR & Net Margin Modeler */}
+        <div className="mt-6 rounded-2xl border border-border bg-bg p-5 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-accent">
+                <Repeat size={14} aria-hidden="true" />
+                SaaS Subscription MRR / ARR &amp; Net Margin Modeler
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                Models Stripe Billing (+0.7%) + selected rail ({selectedRail.shortLabel}) across monthly vs. annual plans (saved locally).
+              </p>
+            </div>
+            <span className="rounded-md border border-border bg-white px-2.5 py-1 font-mono text-[11px] text-muted">
+              {mrrModel.monthlySubs} monthly · {mrrModel.annualSubs} annual
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label htmlFor="mrr-subs" className="block text-xs font-semibold text-ink">
+                Active Subscribers
+              </label>
+              <input
+                id="mrr-subs"
+                type="number"
+                min={1}
+                value={saasSubscribers}
+                onChange={(e) => setSaasSubscribers(Math.max(1, Number(e.target.value) || 1))}
+                className="mt-1 h-10 w-full rounded-lg border border-border bg-white px-3 font-mono text-sm font-semibold text-ink"
+              />
+            </div>
+            <div>
+              <label htmlFor="mrr-price" className="block text-xs font-semibold text-ink">
+                Monthly Plan Price ($)
+              </label>
+              <input
+                id="mrr-price"
+                type="number"
+                min={1}
+                value={saasPlanPrice}
+                onChange={(e) => setSaasPlanPrice(Math.max(1, Number(e.target.value) || 1))}
+                className="mt-1 h-10 w-full rounded-lg border border-border bg-white px-3 font-mono text-sm font-semibold text-ink"
+              />
+            </div>
+            <div>
+              <label htmlFor="mrr-annual" className="block text-xs font-semibold text-ink">
+                Annual Plan Share ({annualSharePct}%)
+              </label>
+              <input
+                id="mrr-annual"
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={annualSharePct}
+                onChange={(e) => setAnnualSharePct(Number(e.target.value))}
+                className="mt-3 w-full accent-accent"
+              />
+            </div>
+            <div>
+              <label htmlFor="mrr-churn" className="block text-xs font-semibold text-ink">
+                Monthly Churn ({monthlyChurnPct.toFixed(1)}%)
+              </label>
+              <input
+                id="mrr-churn"
+                type="range"
+                min={0.5}
+                max={15}
+                step={0.5}
+                value={monthlyChurnPct}
+                onChange={(e) => setMonthlyChurnPct(Number(e.target.value))}
+                className="mt-3 w-full accent-accent"
+              />
+            </div>
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-xl border border-border bg-white p-3.5">
+              <p className="text-xs text-muted">Gross MRR</p>
+              <p className="mt-1 font-mono text-lg font-bold text-ink tabular-nums">{fmtUsd(mrrModel.grossMrr)}</p>
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
+              <p className="text-xs text-emerald-900">Net MRR (After Stripe)</p>
+              <p className="mt-1 font-mono text-lg font-bold text-emerald-800 tabular-nums">{fmtUsd(mrrModel.netMrr)}</p>
+              <p className="font-mono text-[11px] text-emerald-700">-{mrrModel.feeDragPct.toFixed(2)}% fee drag</p>
+            </div>
+            <div className="rounded-xl border border-border bg-white p-3.5">
+              <p className="text-xs text-muted">Net ARR Run-Rate</p>
+              <p className="mt-1 font-mono text-lg font-bold text-accent tabular-nums">{fmtUsd(mrrModel.netArr)}</p>
+            </div>
+            <div className="rounded-xl border border-border bg-white p-3.5">
+              <p className="text-xs text-muted">Net Customer LTV</p>
+              <p className="mt-1 font-mono text-lg font-bold text-ink tabular-nums">{fmtUsd(mrrModel.netLtv)}</p>
+              <p className="font-mono text-[11px] text-muted">Fee/mo: {fmtUsd(mrrModel.monthlyFeeDrag)}</p>
             </div>
           </div>
         </div>

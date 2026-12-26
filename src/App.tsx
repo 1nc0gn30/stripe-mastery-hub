@@ -14,8 +14,36 @@ import { WebhookSimulator } from './components/WebhookSimulator';
 import { FeeCalculator } from './components/FeeCalculator';
 import { ReadinessChecklist } from './components/ReadinessChecklist';
 import { CodeGuides } from './components/CodeGuides';
+import { SimulatorWorkbench } from './components/SimulatorWorkbench';
 import { SearchModal } from './components/SearchModal';
 import { Footer } from './components/Footer';
+import { cn } from './lib/utils';
+
+type WorkbenchTab = 'all' | 'simulator' | 'architect' | 'webhook-lab' | 'fee-calc' | 'checklist' | 'guides';
+
+const TAB_ITEMS: Array<{ id: WorkbenchTab; label: string; badge?: string }> = [
+  { id: 'all', label: 'All Tools' },
+  { id: 'simulator', label: 'Simulator', badge: '6+MRR' },
+  { id: 'architect', label: 'Flow Architect' },
+  { id: 'webhook-lab', label: 'Webhook Lab' },
+  { id: 'fee-calc', label: 'Fee Calculator' },
+  { id: 'checklist', label: 'Go-Live Audit', badge: '18' },
+  { id: 'guides', label: 'Code Guides' },
+];
+
+function resolveInitialTab(): WorkbenchTab {
+  try {
+    const q = new URLSearchParams(window.location.search).get('tab');
+    if (q === 'simulator') return 'simulator';
+    if (q === 'audit' || q === 'checklist') return 'checklist';
+    if (q === 'architect' || q === 'webhook-lab' || q === 'fee-calc' || q === 'guides') {
+      return q;
+    }
+  } catch {
+    // ignore
+  }
+  return 'all';
+}
 
 const WORKBENCH_CARDS = [
   {
@@ -41,15 +69,16 @@ const WORKBENCH_CARDS = [
   },
   {
     id: 'checklist',
-    eyebrow: '04 · LAUNCH GATE',
-    title: 'Idempotency & Go-Live Gate',
-    description: 'Track production readiness invariants and generate scoped Idempotency-Key headers.',
+    eyebrow: '04 · GO-LIVE AUDIT',
+    title: '18-Point Launch Readiness Audit',
+    description: 'Audit Webhooks, Idempotency, SCA/3DS, Tax, Dunning, Radar Fraud & Key Rotation with .md report export.',
     icon: CheckSquare,
   },
 ];
 
 export default function App() {
   const [activeGuideId, setActiveGuideId] = useState<string>('checkout');
+  const [activeTab, setActiveTab] = useState<WorkbenchTab>(() => resolveInitialTab());
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -63,18 +92,48 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  useEffect(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get('tab');
+      if (q && q !== 'all') {
+        requestAnimationFrame(() => {
+          document.getElementById('workbench-tabs')?.scrollIntoView({ behavior: 'auto', block: 'start' });
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const jumpToSection = (sectionId: string) => {
+    if (
+      sectionId === 'simulator' ||
+      sectionId === 'architect' ||
+      sectionId === 'webhook-lab' ||
+      sectionId === 'fee-calc' ||
+      sectionId === 'checklist' ||
+      sectionId === 'guides'
+    ) {
+      setActiveTab(sectionId);
+      setTimeout(() => {
+        document.getElementById('workbench-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+      return;
+    }
     document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' });
   };
 
   const handleSelectGuide = (guideId: string) => {
     setActiveGuideId(guideId);
-    setTimeout(() => jumpToSection('guides'), 60);
+    setActiveTab('guides');
+    setTimeout(() => {
+      document.getElementById('workbench-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
   };
 
   return (
     <div id="top" className="min-h-screen bg-bg text-ink selection:bg-accent/20 selection:text-accent">
-      <Header onSearchOpen={() => setIsSearchOpen(true)} />
+      <Header onSearchOpen={() => setIsSearchOpen(true)} onNavigate={jumpToSection} />
 
       <SearchModal
         isOpen={isSearchOpen}
@@ -112,11 +171,18 @@ export default function App() {
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => jumpToSection('architect')}
+                  onClick={() => jumpToSection('simulator')}
                   className="inline-flex h-11 items-center gap-2 rounded-lg bg-accent px-5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-accent/90"
                 >
-                  Open Flow Architect
+                  Open Payload &amp; MRR Simulator
                   <ArrowRight size={15} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jumpToSection('architect')}
+                  className="inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-white px-5 text-sm font-semibold text-ink transition-colors hover:border-accent/50"
+                >
+                  Open Flow Architect
                 </button>
                 <button
                   type="button"
@@ -169,11 +235,50 @@ export default function App() {
           </div>
         </section>
 
-        <FlowArchitect />
-        <WebhookSimulator />
-        <FeeCalculator />
-        <ReadinessChecklist />
-        <CodeGuides activeGuideId={activeGuideId} onSelectGuide={setActiveGuideId} />
+        {/* Workbench Tab Bar */}
+        <div id="workbench-tabs" className="sticky top-16 z-30 scroll-mt-16 border-b border-border bg-white/95 backdrop-blur-md">
+          <div className="mx-auto flex max-w-7xl items-center gap-1.5 overflow-x-auto px-4 py-2.5 sm:px-6 lg:px-8" role="tablist" aria-label="Stripe workbench modules">
+            {TAB_ITEMS.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(item.id)}
+                  className={cn(
+                    'inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border px-3.5 text-xs font-semibold transition-colors',
+                    active
+                      ? 'border-accent bg-accent text-white shadow-2xs'
+                      : 'border-border bg-bg text-muted hover:border-accent/50 hover:text-ink'
+                  )}
+                >
+                  <span>{item.label}</span>
+                  {item.badge && (
+                    <span
+                      className={cn(
+                        'rounded px-1.5 py-0.5 font-mono text-[10px] font-bold',
+                        active ? 'bg-white/20 text-white' : 'bg-white text-accent'
+                      )}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {(activeTab === 'all' || activeTab === 'simulator') && <SimulatorWorkbench />}
+        {(activeTab === 'all' || activeTab === 'architect') && <FlowArchitect />}
+        {(activeTab === 'all' || activeTab === 'webhook-lab') && <WebhookSimulator />}
+        {(activeTab === 'all' || activeTab === 'fee-calc') && <FeeCalculator />}
+        {(activeTab === 'all' || activeTab === 'checklist') && <ReadinessChecklist />}
+        {(activeTab === 'all' || activeTab === 'guides') && (
+          <CodeGuides activeGuideId={activeGuideId} onSelectGuide={setActiveGuideId} />
+        )}
       </main>
 
       <Footer />
